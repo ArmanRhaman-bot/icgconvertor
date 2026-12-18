@@ -7,7 +7,7 @@ from functools import lru_cache
 
 app = Flask(__name__)
 
-BANNER_URL = os.environ.get("BANNER_URL", "https://iili.io/oALGKIs.md.jpg")
+BANNER_URL = os.environ.get("BANNER_URL", "https://iili.io/oAZqH57.jpg")
 REF_WIDTH = 1364
 REF_HEIGHT = 768
 
