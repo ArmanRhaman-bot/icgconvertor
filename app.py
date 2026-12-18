@@ -54,11 +54,8 @@ def paste_coin_logo(banner, logo_url, x, y, size):
     try:
         raw = fetch_image_bytes(logo_url)
         logo = Image.open(io.BytesIO(raw)).convert("RGBA")
-        
-        # লোগোকে বড় করে রিসাইজ করা (High quality)
         logo = logo.resize((size, size), Image.LANCZOS)
 
-        # গোলাকার মাস্ক (Circular Crop) — শুধু গোল বর্ডার দিতে
         mask = Image.new("L", (size, size), 0)
         draw_mask = ImageDraw.Draw(mask)
         draw_mask.ellipse((0, 0, size, size), fill=255)
@@ -66,15 +63,22 @@ def paste_coin_logo(banner, logo_url, x, y, size):
     except Exception as e:
         print(f"Logo load failed ({logo_url}): {e}")
 
-def draw_coin_name(draw, text, x, y, font, fill=(0, 0, 0, 255)):
-    draw.text((x, y), text.upper(), font=font, fill=fill)
+def draw_vertically_centered_text(draw, text, x, center_y, font, fill=(0, 0, 0, 255)):
+    """টেক্সটকে নির্দিষ্ট Y পয়েন্টের ঠিক মাঝ বরাবর বসানোর ফাংশন"""
+    bbox = draw.textbbox((0, 0), text, font=font)
+    text_h = bbox[3] - bbox[1]
+    # বক্সের উচ্চতা বাদ দিয়ে সেন্টার এলাইনমেন্ট
+    y = center_y - (text_h / 2) - bbox[1]
+    draw.text((x, y), text, font=font, fill=fill)
 
-def draw_price(draw, text, right_x, y, font, fill=(0, 0, 0, 255)):
+def draw_right_aligned_centered_text(draw, text, right_x, center_y, font, fill=(0, 0, 0, 255)):
+    """প্রাইসকে ডান দিকে এবং লোগোর মাঝ বরাবর বসানোর ফাংশন"""
     bbox = draw.textbbox((0, 0), text, font=font)
     text_w = bbox[2] - bbox[0]
+    text_h = bbox[3] - bbox[1]
     x = right_x - text_w
-    y_adj = y - bbox[1]
-    draw.text((x, y_adj), text, font=font, fill=fill)
+    y = center_y - (text_h / 2) - bbox[1]
+    draw.text((x, y), text, font=font, fill=fill)
 
 @app.route("/", methods=["GET"])
 def home():
@@ -103,39 +107,42 @@ def converter_image():
     sy = height / REF_HEIGHT
 
     # =========================
-    # পজিশন (নতুন কার্ড অনুযায়ী)
+    # পজিশন কনফিগারেশন (ফিক্সড)
     # =========================
-    left_logo_x = int(670 * sx)
-    left_text_x = int(750 * sx)
-    right_price_x = int(1280 * sx)
-
-    # লোগোর সাইজ বড় করা হলো (৮০px)
+    
+    # লোগোর বাম দিকের X এবং সাইজ
+    logo_x = int(670 * sx)
     logo_size = int(80 * sy)
 
-    # উপরের সারি (From Currency)
-    top_logo_y = int(265 * sy)
-    top_text_y = int(280 * sy)
+    # টেক্সট লোগো থেকে কতটুকু ডানে থাকবে (গ্যাপ)
+    text_x = int(785 * sx)  # আগে 750 ছিল, এখন 785 করা হলো যাতে সুন্দর গ্যাপ হয়
 
-    # নিচের সারি (To Currency)
-    bottom_logo_y = int(460 * sy)
-    bottom_text_y = int(475 * sy)
+    # প্রাইসের ডান দিকের X সীমানা
+    right_price_x = int(1280 * sx)
+
+    # উপরের সারি (From Currency) এর মাঝ বরাবর Y-Coordinate
+    top_center_y = int(265 * sy) + (logo_size // 2)
+
+    # নিচের সারি (To Currency) এর মাঝ বরাবর Y-Coordinate
+    bottom_center_y = int(460 * sy) + (logo_size // 2)
 
     coin_font = get_font(int(48 * sy))
     price_font = get_font(int(46 * sy))
     text_color = (0, 0, 0, 255)
 
-    # লোগো বসানো
-    paste_coin_logo(img, get_coin_logo_url(from_currency), left_logo_x, top_logo_y, logo_size)
-    paste_coin_logo(img, get_coin_logo_url(to_currency), left_logo_x, bottom_logo_y, logo_size)
+    # ১. লোগো বসানো
+    paste_coin_logo(img, get_coin_logo_url(from_currency), logo_x, int(265 * sy), logo_size)
+    paste_coin_logo(img, get_coin_logo_url(to_currency), logo_x, int(460 * sy), logo_size)
 
     draw = ImageDraw.Draw(img)
 
-    # কয়েনের নাম ও প্রাইস
-    draw_coin_name(draw, from_currency, left_text_x, top_text_y, coin_font, text_color)
-    draw_price(draw, from_amount, right_price_x, top_text_y, price_font, text_color)
+    # ২. কয়েনের নাম বসানো (লোগোর ঠিক মাঝ বরাবর)
+    draw_vertically_centered_text(draw, from_currency, text_x, top_center_y, coin_font, text_color)
+    draw_vertically_centered_text(draw, to_currency, text_x, bottom_center_y, coin_font, text_color)
 
-    draw_coin_name(draw, to_currency, left_text_x, bottom_text_y, coin_font, text_color)
-    draw_price(draw, to_amount, right_price_x, bottom_text_y, price_font, text_color)
+    # ৩. প্রাইস বসানো (ডান দিকে এবং মাঝ বরাবর)
+    draw_right_aligned_centered_text(draw, from_amount, right_price_x, top_center_y, price_font, text_color)
+    draw_right_aligned_centered_text(draw, to_amount, right_price_x, bottom_center_y, price_font, text_color)
 
     output = io.BytesIO()
     img.convert("RGB").save(output, format="JPEG", quality=95)
