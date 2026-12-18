@@ -7,22 +7,13 @@ from functools import lru_cache
 
 app = Flask(__name__)
 
-# =========================
-# কনফিগারেশন (.env থেকে)
-# =========================
-BANNER_URL = os.environ.get("BANNER_URL", "https://iili.io/oAZqH57.md.jpg")
-
-# রেফারেন্স সাইজ (আপনার ব্যানার 1364x768)
+BANNER_URL = os.environ.get("BANNER_URL", "https://iili.io/oALGKIs.md.jpg")
 REF_WIDTH = 1364
 REF_HEIGHT = 768
 
-# ফন্ট সেটআপ
 FONT_BOLD_URL = "https://github.com/google/fonts/raw/main/ofl/poppins/Poppins-Bold.ttf"
 LOCAL_FONT_PATH = "Poppins-Bold.ttf"
 
-# =========================
-# হেল্পার ফাংশন
-# =========================
 def ensure_font():
     if not os.path.exists(LOCAL_FONT_PATH):
         try:
@@ -50,25 +41,24 @@ def get_font(size):
 
 @lru_cache(maxsize=128)
 def fetch_image_bytes(url):
-    """ইমেজ ডাউনলোড ও ক্যাশ করা"""
-    resp = requests.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
+    resp = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0"})
     resp.raise_for_status()
     return resp.content
 
 def get_coin_logo_url(currency):
-    """ENV থেকে কয়েনের লোগো লিংক খোঁজা"""
     return os.environ.get(currency.upper(), None)
 
 def paste_coin_logo(banner, logo_url, x, y, size):
-    """লোগো রেসাইজ করে নির্দিষ্ট পজিশনে বসানো"""
     if not logo_url:
         return
     try:
         raw = fetch_image_bytes(logo_url)
         logo = Image.open(io.BytesIO(raw)).convert("RGBA")
+        
+        # লোগোকে বড় করে রিসাইজ করা (High quality)
         logo = logo.resize((size, size), Image.LANCZOS)
 
-        # গোলাকার (Circular) মাস্ক তৈরি (যদি লোগো চারকোনা হয়)
+        # গোলাকার মাস্ক (Circular Crop) — শুধু গোল বর্ডার দিতে
         mask = Image.new("L", (size, size), 0)
         draw_mask = ImageDraw.Draw(mask)
         draw_mask.ellipse((0, 0, size, size), fill=255)
@@ -77,41 +67,24 @@ def paste_coin_logo(banner, logo_url, x, y, size):
         print(f"Logo load failed ({logo_url}): {e}")
 
 def draw_coin_name(draw, text, x, y, font, fill=(0, 0, 0, 255)):
-    """কয়েনের নাম বাম দিকে বসানো"""
     draw.text((x, y), text.upper(), font=font, fill=fill)
 
 def draw_price(draw, text, right_x, y, font, fill=(0, 0, 0, 255)):
-    """প্রাইস ডান দিকে রাইট-অ্যালাইন করে বসানো"""
     bbox = draw.textbbox((0, 0), text, font=font)
     text_w = bbox[2] - bbox[0]
-    text_h = bbox[3] - bbox[1]
     x = right_x - text_w
     y_adj = y - bbox[1]
     draw.text((x, y_adj), text, font=font, fill=fill)
 
-# =========================
-# রাউট ১: হোম
-# =========================
 @app.route("/", methods=["GET"])
 def home():
     coins = [k for k in os.environ.keys() if k not in ("BANNER_URL", "PORT", "PYTHON_VERSION")]
-    return jsonify({
-        "status": "ok",
-        "service": "mrXwalletbot Instant Crypto Price Converter",
-        "available_coins": coins,
-        "example": "/converter/image?from_amount=0.1&from_currency=CGATE&to_amount=0.026&to_currency=USDT"
-    })
+    return jsonify({"status": "ok", "available_coins": coins})
 
-# =========================
-# রাউট ২: হেলথ চেক
-# =========================
 @app.route("/health", methods=["GET"])
 def health():
     return jsonify({"status": "healthy"}), 200
 
-# =========================
-# রাউট ৩: ডাইনামিক ব্যানার জেনারেটর
-# =========================
 @app.route("/converter/image", methods=["GET"])
 def converter_image():
     from_amount = request.args.get("from_amount", "0.1")
@@ -119,7 +92,6 @@ def converter_image():
     to_amount = request.args.get("to_amount", "44.488")
     to_currency = request.args.get("to_currency", "USDT").upper()
 
-    # ব্যানার লোড
     try:
         raw_banner = fetch_image_bytes(BANNER_URL)
         img = Image.open(io.BytesIO(raw_banner)).convert("RGBA")
@@ -131,62 +103,43 @@ def converter_image():
     sy = height / REF_HEIGHT
 
     # =========================
-    # পজিশন কনফিগারেশন (1364x768 অনুযায়ী)
-    # নতুন ফাঁকা ব্যানার অনুযায়ী ক্যালিব্রেট করা
+    # পজিশন (নতুন কার্ড অনুযায়ী)
     # =========================
-    
-    # কার্ডের ভেতরের বাম দিকের এক্স (লোগো + কয়েন নাম)
-    left_x = int(660 * sx)
-    
-    # ডান দিকের এক্স (প্রাইস)
-    right_x = int(1270 * sx)
+    left_logo_x = int(670 * sx)
+    left_text_x = int(750 * sx)
+    right_price_x = int(1280 * sx)
 
-    # লোগোর সাইজ
-    logo_size = int(68 * sy)
+    # লোগোর সাইজ বড় করা হলো (৮০px)
+    logo_size = int(80 * sy)
 
-    # উপরের সারি (From Currency) Y-Coordinates
-    top_logo_x = left_x
-    top_logo_y = int(280 * sy)
-    top_text_x = int(745 * sx)
-    top_text_y = int(295 * sy)
-    top_price_y = int(295 * sy)
+    # উপরের সারি (From Currency)
+    top_logo_y = int(265 * sy)
+    top_text_y = int(280 * sy)
 
-    # নিচের সারি (To Currency) Y-Coordinates
-    bottom_logo_x = left_x
-    bottom_logo_y = int(470 * sy)
-    bottom_text_x = int(745 * sx)
-    bottom_text_y = int(485 * sy)
-    bottom_price_y = int(485 * sy)
+    # নিচের সারি (To Currency)
+    bottom_logo_y = int(460 * sy)
+    bottom_text_y = int(475 * sy)
 
-    # ফন্ট সাইজ
-    coin_font_size = int(48 * sy)
-    price_font_size = int(46 * sy)
-    coin_font = get_font(coin_font_size)
-    price_font = get_font(price_font_size)
-    
-    text_color = (0, 0, 0, 255)  # কালো বোল্ড টেক্সট
+    coin_font = get_font(int(48 * sy))
+    price_font = get_font(int(46 * sy))
+    text_color = (0, 0, 0, 255)
 
     # লোগো বসানো
-    from_logo_url = get_coin_logo_url(from_currency)
-    to_logo_url = get_coin_logo_url(to_currency)
-    
-    paste_coin_logo(img, from_logo_url, top_logo_x, top_logo_y, logo_size)
-    paste_coin_logo(img, to_logo_url, bottom_logo_x, bottom_logo_y, logo_size)
+    paste_coin_logo(img, get_coin_logo_url(from_currency), left_logo_x, top_logo_y, logo_size)
+    paste_coin_logo(img, get_coin_logo_url(to_currency), left_logo_x, bottom_logo_y, logo_size)
 
     draw = ImageDraw.Draw(img)
 
-    # কয়েনের নাম ও প্রাইস বসানো
-    draw_coin_name(draw, from_currency, top_text_x, top_text_y, coin_font, text_color)
-    draw_price(draw, from_amount, right_x, top_price_y, price_font, text_color)
+    # কয়েনের নাম ও প্রাইস
+    draw_coin_name(draw, from_currency, left_text_x, top_text_y, coin_font, text_color)
+    draw_price(draw, from_amount, right_price_x, top_text_y, price_font, text_color)
 
-    draw_coin_name(draw, to_currency, bottom_text_x, bottom_text_y, coin_font, text_color)
-    draw_price(draw, to_amount, right_x, bottom_price_y, price_font, text_color)
+    draw_coin_name(draw, to_currency, left_text_x, bottom_text_y, coin_font, text_color)
+    draw_price(draw, to_amount, right_price_x, bottom_text_y, price_font, text_color)
 
-    # ছবি রিটার্ন
     output = io.BytesIO()
-    img.convert("RGB").save(output, format="JPEG", quality=92)
+    img.convert("RGB").save(output, format="JPEG", quality=95)
     output.seek(0)
-
     return send_file(output, mimetype="image/jpeg")
 
 @app.errorhandler(404)
